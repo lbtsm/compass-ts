@@ -4,6 +4,7 @@ out
 .vscode
 .DS_Store
 *.log
+*.local
 tmp.txt
 .env
 .idea/

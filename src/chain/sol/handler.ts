@@ -56,7 +56,7 @@ export class SolEventHandler {
           receiver[${event.data.receiver}],
           minAmountOut[${event.data.min_amount_out}],
           fromToken[${event.data.source_token}],
-          sourceAmount[${event.data.source_amount}],
+          amountOut[${event.data.source_amount}],
           refererId[${event.data.referer_id}],
           feeRatio[${event.data.fee_ratio}],`
     );
@@ -70,14 +70,13 @@ export class SolEventHandler {
     data.set("toChain", normalizeEventNumberHex(event.data.to_chain))
     data.set("bridgeMint", normalizeEventValue(event.data.bridge_mint))
     data.set("bridgeAmount", normalizeEventValue(event.data.bridge_amount))
-    data.set("tokenAmount", normalizeEventNumberHex(event.data.bridge_amount))
+    data.set("tokenAmount", normalizeEventNumberHex(event.data.source_amount))
     data.set("toToken", normalizeEventValue(event.data.to_token))
     data.set("receiver", normalizeEventValue(event.data.receiver))
     data.set("minAmountOut", normalizeEventNumberHex(event.data.min_amount_out))
     data.set("swapTokenOutMinAmountOut", normalizeEventNumberHex(event.data.min_amount_out))
     data.set("fromToken", normalizeEventValue(event.data.source_token))
-    data.set("sourceAmount", normalizeEventNumberHex(event.data.source_amount))
-    data.set("amountOut", normalizeEventNumberHex(event.data.bridge_amount))
+    data.set("amountOut", normalizeEventNumberHex(event.data.source_amount))
     data.set("refererId", normalizeEventValue(event.data.referer_id))
     data.set("feeRatio", normalizeEventValue(event.data.fee_ratio))
     data.set("originReceiver", normalizeEventValue(event.data.receiver))

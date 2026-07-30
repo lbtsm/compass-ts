@@ -3,9 +3,10 @@ import { web3 } from "@project-serum/anchor";
 import { VersionedTransactionResponse } from "@solana/web3.js";
 import { delay } from '../../utils/time'
 import { Chain } from '../../config/config'
-import { getSyncCursor, saveSyncCursor, saveSyncDeadLetter } from '../../storages/mysql/mysql'
 import { SolEventHandler } from './handler'
 import { SolEventParser } from './parser'
+import { readLocalCursor, writeLocalCursor } from './local_cursor'
+import { alertSolanaFailure } from './failure_alarm'
 
 const SIGNATURE_PAGE_LIMIT = 1000;
 const SOLANA_COMMITMENT = "finalized";
@@ -112,8 +113,8 @@ export class SolChain {
       try {
         await this.handleTransaction(connection, txHash, mcsAddress, trx)
       } catch (err) {
-        console.log("solana handle tx failed, dead-letter and continue", txHash, "err", err)
-        await this.saveDeadLetter(mcsAddress, txHash, "handleTransaction", toError(err))
+        console.log("solana handle tx failed, alert and continue", txHash, "err", err)
+        await this.alertFailure(mcsAddress, txHash, "handleTransaction", toError(err))
       }
       handledTxHashes.add(txHash)
       nextBegin = signs[index].signature;
@@ -197,8 +198,8 @@ export class SolChain {
 
     for (const address of this.mcsAddresses) {
       try {
-        const cursor = await getSyncCursor(this.cfg.id, address)
-        cursors.set(address, cursor || this.getStartBlock(address))
+        const cursor = await readLocalCursor(address, this.getStartBlock(address))
+        cursors.set(address, cursor)
       } catch (err) {
         console.log("solana load cursor failed, fallback to startBlock", address, "err", err)
         cursors.set(address, this.getStartBlock(address))
@@ -210,17 +211,24 @@ export class SolChain {
 
   private async saveCursor(mcsAddress: string, cursor: string): Promise<void> {
     try {
-      await saveSyncCursor(this.cfg.id, mcsAddress, cursor)
+      await writeLocalCursor(mcsAddress, cursor)
     } catch (err) {
       console.log("solana save cursor failed", mcsAddress, "cursor", cursor, "err", err)
     }
   }
 
-  private async saveDeadLetter(mcsAddress: string, txHash: string, stage: string, error: Error): Promise<void> {
+  private async alertFailure(mcsAddress: string, txHash: string, stage: string, error: Error): Promise<void> {
     try {
-      await saveSyncDeadLetter(this.cfg.id, mcsAddress, txHash, stage, error, isRetryableError(error))
+      await alertSolanaFailure({
+        chainId: this.cfg.id,
+        address: mcsAddress,
+        txHash,
+        stage,
+        error,
+        retryable: isRetryableError(error),
+      })
     } catch (err) {
-      console.log("solana save dead-letter failed", mcsAddress, "txHash", txHash, "err", err)
+      console.log("solana alert failed", mcsAddress, "txHash", txHash, "err", err)
     }
   }
 }
