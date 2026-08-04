@@ -41,7 +41,7 @@ export class SolEventHandler {
       const message = `Solana unsupported CrossOut bridgeMint ${bridgeMint.toBase58()} txHash ${txHash}`
       console.log(message)
       await alarm(message)
-      throw new Error(message)
+      return
     }
     console.log("event.name ------------------- ", event.name)
     console.log("orderId ------------------ ", orderId)

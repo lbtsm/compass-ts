@@ -2,10 +2,10 @@ import { error } from "console";
 import { alarm } from '../alarm/slack'
 
 interface BridgeDataResponse {
-    errno: number;
-    statusCode: number;
-    message: string;
-    data: Bridge[];
+    errno?: number;
+    statusCode?: number;
+    message?: string;
+    data?: Bridge[];
 }
 
 interface Bridge {
@@ -77,27 +77,37 @@ export async function requestBridgeData(domain: string, txHash: string, apiKey: 
 
         const ret = await response.json() as BridgeDataResponse;
 
-        if (!isUndefined(ret.statusCode) && ret.statusCode !== SuccessCode) {
+        const hasStatusCode = !isUndefined(ret.statusCode);
+        const hasErrno = !isUndefined(ret.errno);
+        if (!hasStatusCode && !hasErrno) {
             throw new ExternalRequestError(
                 url,
-                ret.message,
-                ret.statusCode.toString()
+                'Butter response missing statusCode/errno',
+                'INVALID_BUTTER_RESPONSE'
             );
         }
 
-        if (ret.errno !== SuccessCode) {
+        if (hasStatusCode && ret.statusCode !== SuccessCode) {
             throw new ExternalRequestError(
                 url,
-                ret.message,
-                ret.errno.toString()
+                ret.message || 'Butter request failed',
+                String(ret.statusCode)
+            );
+        }
+
+        if (hasErrno && ret.errno !== SuccessCode) {
+            throw new ExternalRequestError(
+                url,
+                ret.message || 'Butter request failed',
+                String(ret.errno)
             );
         }
 
         if (!ret.data || ret.data.length === 0) {
             throw new ExternalRequestError(
                 url,
-                ret.message,
-                ret.errno.toString(),
+                ret.message || 'Transaction data not found',
+                hasErrno ? String(ret.errno) : 'EMPTY_DATA',
                 new Error('Transaction data not found')
             );
         }

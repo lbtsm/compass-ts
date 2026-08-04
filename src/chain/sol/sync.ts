@@ -10,6 +10,8 @@ import { alertSolanaFailure } from './failure_alarm'
 
 const SIGNATURE_PAGE_LIMIT = 1000;
 const SOLANA_COMMITMENT = "finalized";
+const SOLANA_RETRY_ATTEMPTS = 3;
+const SOLANA_RETRY_DELAY_MS = 1000;
 
 export class SolChain {
   cfg: Chain;
@@ -18,6 +20,8 @@ export class SolChain {
   parser: SolEventParser;
   handler: SolEventHandler;
   mcsAddresses: string[];
+  retryAttempts: number;
+  retryDelayMs: number;
 
   constructor(cfg: Chain, butter: string, butterApiKey: string) {
     this.cfg = cfg
@@ -26,6 +30,8 @@ export class SolChain {
     this.mcsAddresses = Array.from(new Set(
       (Array.isArray(cfg.opts.mcs) ? cfg.opts.mcs : [cfg.opts.mcs]).filter((address) => !!address),
     ))
+    this.retryAttempts = SOLANA_RETRY_ATTEMPTS
+    this.retryDelayMs = SOLANA_RETRY_DELAY_MS
     this.parser = new SolEventParser({ eventProgramIds: this.mcsAddresses })
     this.handler = new SolEventHandler(cfg, butter, butterApiKey)
   }
@@ -94,33 +100,76 @@ export class SolChain {
         continue
       }
 
-      let trx: VersionedTransactionResponse | null
+      let trx: VersionedTransactionResponse
       try {
-        trx = await connection.getTransaction(txHash, {
-          commitment: SOLANA_COMMITMENT,
-          maxSupportedTransactionVersion: 1,
-        })
+        trx = await this.getTransactionWithRetry(connection, txHash)
       } catch (err) {
-        console.log("solana getTransaction failed, retry next round", txHash, "err", err)
-        return nextBegin
-      }
-
-      if (trx == null) {
-        console.log("solana getTransaction returned null, retry next round", txHash)
+        console.log("solana getTransaction failed after retries, retry next round", txHash, "err", err)
+        await this.alertFailure(mcsAddress, txHash, "getTransaction", toError(err))
         return nextBegin
       }
 
       try {
-        await this.handleTransaction(connection, txHash, mcsAddress, trx)
+        await this.handleTransactionWithRetry(connection, txHash, mcsAddress, trx)
       } catch (err) {
-        console.log("solana handle tx failed, alert and continue", txHash, "err", err)
+        console.log("solana handle tx failed after retries, alert and retry next round", txHash, "err", err)
         await this.alertFailure(mcsAddress, txHash, "handleTransaction", toError(err))
+        return nextBegin
       }
       handledTxHashes.add(txHash)
       nextBegin = signs[index].signature;
     }
 
     return nextBegin
+  }
+
+  async getTransactionWithRetry(
+    connection: web3.Connection,
+    txHash: string,
+  ): Promise<VersionedTransactionResponse> {
+    return this.retryOperation("getTransaction", txHash, async () => {
+      const trx = await connection.getTransaction(txHash, {
+        commitment: SOLANA_COMMITMENT,
+        maxSupportedTransactionVersion: 1,
+      })
+      if (trx == null) {
+        throw new Error("solana getTransaction returned null")
+      }
+      return trx
+    }, () => true)
+  }
+
+  private async handleTransactionWithRetry(
+    connection: web3.Connection,
+    txHash: string,
+    mcsAddress: string,
+    trx: VersionedTransactionResponse,
+  ): Promise<void> {
+    await this.retryOperation("handleTransaction", txHash, async () => {
+      await this.handleTransaction(connection, txHash, mcsAddress, trx)
+    }, isRetryableError)
+  }
+
+  private async retryOperation<T>(
+    stage: string,
+    txHash: string,
+    operation: () => Promise<T>,
+    shouldRetry: (error: Error) => boolean,
+  ): Promise<T> {
+    let lastError: Error | undefined
+    for (let attempt = 1; attempt <= this.retryAttempts; attempt++) {
+      try {
+        return await operation()
+      } catch (err) {
+        lastError = toError(err)
+        if (attempt >= this.retryAttempts || !shouldRetry(lastError)) {
+          break
+        }
+        console.log("solana retry", stage, "txHash", txHash, "attempt", attempt, "err", lastError.message)
+        await delay(this.retryDelayMs)
+      }
+    }
+    throw lastError || new Error(`${stage} failed`)
   }
 
   private async getSignaturesSince(
@@ -241,6 +290,8 @@ function toError(error: unknown): Error {
 }
 
 function isRetryableError(error: Error): boolean {
-  return /(^|[^0-9])(429|500|502|503|504)([^0-9]|$)|timeout|timed out|fetch failed|ECONNRESET|ETIMEDOUT/i
-    .test(`${error.name} ${error.message}`)
+  const errorCode = (error as Error & { code?: string | number }).code
+  const errorUrl = (error as Error & { url?: string }).url
+  return /(^|[^0-9])(429|500|502|503|504)([^0-9]|$)|timeout|timed out|fetch failed|ECONNRESET|ETIMEDOUT|INVALID_BUTTER_RESPONSE|Cannot read properties of undefined.*toString/i
+    .test(`${error.name} ${error.message} ${errorCode || ""} ${errorUrl || ""}`)
 }
