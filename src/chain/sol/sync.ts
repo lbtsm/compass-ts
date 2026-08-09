@@ -8,7 +8,7 @@ import { SolEventParser } from './parser'
 import { readLocalCursor, writeLocalCursor } from './local_cursor'
 import { alertSolanaFailure } from './failure_alarm'
 
-const SIGNATURE_PAGE_LIMIT = 1000;
+const SIGNATURE_PAGE_LIMIT = 100;
 const SOLANA_COMMITMENT = "finalized";
 const SOLANA_RETRY_ATTEMPTS = 3;
 const SOLANA_RETRY_DELAY_MS = 1000;

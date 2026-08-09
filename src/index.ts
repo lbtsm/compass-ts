@@ -3,7 +3,10 @@ import { initAlarm } from './utils/alarm/slack'
 import { parseConfig } from './config/config'
 import { initChain } from './chain/chain'
 import { initDb } from './storages/mysql/mysql'
+import { installTimestampedConsole } from './utils/logging'
 import { Command } from "commander";
+
+installTimestampedConsole()
 
 const version = (`1.0.0`)
 const defCfgPath = "./config.json"

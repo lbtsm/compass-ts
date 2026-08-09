@@ -106,11 +106,30 @@ async function testMalformedButterResponseErrorsAreRetried() {
   assert.strictEqual(alerted, true);
 }
 
+async function testSignaturePageLimitIs100() {
+  const chain = createChain();
+  const calls = [];
+  const connection = {
+    getSignaturesForAddress: async (_contract, options, commitment) => {
+      calls.push({ options, commitment });
+      return [];
+    },
+  };
+
+  const signs = await chain.getSignaturesSince(connection, {}, "begin-signature");
+
+  assert.deepStrictEqual(signs, []);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].options.limit, 100);
+  assert.strictEqual(calls[0].options.until, "begin-signature");
+}
+
 async function run() {
   await testRetriesRpcGetTransactionErrors();
   await testFailedChainTransactionAdvancesCursor();
   await testHandleErrorsDoNotAdvanceCursorAfterRetries();
   await testMalformedButterResponseErrorsAreRetried();
+  await testSignaturePageLimitIs100();
 }
 
 run().catch((error) => {
