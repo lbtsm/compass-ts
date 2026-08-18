@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "test": "bash scripts/run-tests.sh",
     "start": "node ./app/index.js",
     "run": "node ./app/index.js",
     "eslint": "eslint . --ext ts --fix"
@@ -32,6 +33,7 @@
     "commander": "^12.1.0",
     "ethers": "^6.13.5",
     "mysql": "^2.18.1",
-    "mysql2": "^3.11.0"
+    "mysql2": "^3.11.0",
+    "xrpl": "^5.0.0"
   }
 }
