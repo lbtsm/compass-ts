@@ -12,6 +12,7 @@ const SIGNATURE_PAGE_LIMIT = 100;
 const SOLANA_COMMITMENT = "finalized";
 const SOLANA_RETRY_ATTEMPTS = 3;
 const SOLANA_RETRY_DELAY_MS = 1000;
+const SOLANA_GET_TRANSACTION_RETRY_DELAYS_MS = [10000, 30000, 60000];
 
 export class SolChain {
   cfg: Chain;
@@ -22,6 +23,8 @@ export class SolChain {
   mcsAddresses: string[];
   retryAttempts: number;
   retryDelayMs: number;
+  getTransactionRetryDelaysMs: number[];
+  sleep: (ms: number) => Promise<void>;
 
   constructor(cfg: Chain, butter: string, butterApiKey: string) {
     this.cfg = cfg
@@ -32,6 +35,8 @@ export class SolChain {
     ))
     this.retryAttempts = SOLANA_RETRY_ATTEMPTS
     this.retryDelayMs = SOLANA_RETRY_DELAY_MS
+    this.getTransactionRetryDelaysMs = SOLANA_GET_TRANSACTION_RETRY_DELAYS_MS
+    this.sleep = delay
     this.parser = new SolEventParser({ eventProgramIds: this.mcsAddresses })
     this.handler = new SolEventHandler(cfg, butter, butterApiKey)
   }
@@ -51,7 +56,6 @@ export class SolChain {
         console.log("solana catch err", err)
         await delay(3000)
       } finally {
-        console.log("solana filter is running")
         await delay(3000)
       }
     }
@@ -136,7 +140,7 @@ export class SolChain {
         throw new Error("solana getTransaction returned null")
       }
       return trx
-    }, () => true)
+    }, () => true, this.getTransactionRetryDelaysMs)
   }
 
   private async handleTransactionWithRetry(
@@ -155,18 +159,21 @@ export class SolChain {
     txHash: string,
     operation: () => Promise<T>,
     shouldRetry: (error: Error) => boolean,
+    retryDelaysMs?: number[],
   ): Promise<T> {
     let lastError: Error | undefined
-    for (let attempt = 1; attempt <= this.retryAttempts; attempt++) {
+    const maxAttempts = retryDelaysMs ? retryDelaysMs.length + 1 : this.retryAttempts
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         return await operation()
       } catch (err) {
         lastError = toError(err)
-        if (attempt >= this.retryAttempts || !shouldRetry(lastError)) {
+        if (attempt >= maxAttempts || !shouldRetry(lastError)) {
           break
         }
         console.log("solana retry", stage, "txHash", txHash, "attempt", attempt, "err", lastError.message)
-        await delay(this.retryDelayMs)
+        await this.sleep(retryDelaysMs ? retryDelaysMs[attempt - 1] : this.retryDelayMs)
       }
     }
     throw lastError || new Error(`${stage} failed`)
