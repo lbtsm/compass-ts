@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "test": "bash scripts/run-tests.sh",
     "start": "node ./app/index.js",
     "run": "node ./app/index.js",
     "eslint": "eslint . --ext ts --fix"
