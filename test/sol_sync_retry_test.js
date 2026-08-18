@@ -5,7 +5,7 @@ const { SolChain } = require("../app/chain/sol/sync");
 const mcsAddress = "11111111111111111111111111111111";
 
 function createChain() {
-  return new SolChain(
+  const chain = new SolChain(
     {
       name: "solana",
       type: "sol",
@@ -21,11 +21,12 @@ function createChain() {
     "http://butter",
     "api-key",
   );
+  chain.sleep = async () => {};
+  return chain;
 }
 
 async function testRetriesRpcGetTransactionErrors() {
   const chain = createChain();
-  chain.retryDelayMs = 0;
   let attempts = 0;
   const tx = { meta: { err: null } };
   const connection = {
@@ -44,9 +45,35 @@ async function testRetriesRpcGetTransactionErrors() {
   assert.strictEqual(attempts, 3);
 }
 
+async function testUsesLongerRetryDelaySequence() {
+  const chain = createChain();
+  chain.getTransactionRetryDelaysMs = [10000, 30000, 60000];
+  const delays = [];
+  chain.sleep = async (ms) => {
+    delays.push(ms);
+  };
+
+  let attempts = 0;
+  const tx = { meta: { err: null } };
+  const connection = {
+    getTransaction: async () => {
+      attempts += 1;
+      if (attempts <= 3) {
+        throw new Error("solana getTransaction returned null");
+      }
+      return tx;
+    },
+  };
+
+  const result = await chain.getTransactionWithRetry(connection, "tx-long-retry-delay");
+
+  assert.strictEqual(result, tx);
+  assert.strictEqual(attempts, 4);
+  assert.deepStrictEqual(delays, [10000, 30000, 60000]);
+}
+
 async function testFailedChainTransactionAdvancesCursor() {
   const chain = createChain();
-  chain.retryDelayMs = 0;
   chain.getSignaturesSince = async () => [{ signature: "failed-chain-tx" }];
   chain.getTransactionWithRetry = async () => ({
     meta: { err: { InstructionError: [10, "ComputationalBudgetExceeded"] } },
@@ -62,7 +89,6 @@ async function testFailedChainTransactionAdvancesCursor() {
 
 async function testHandleErrorsDoNotAdvanceCursorAfterRetries() {
   const chain = createChain();
-  chain.retryDelayMs = 0;
   chain.getSignaturesSince = async () => [{ signature: "successful-chain-tx" }];
   chain.getTransactionWithRetry = async () => ({ meta: { err: null } });
 
@@ -85,7 +111,6 @@ async function testHandleErrorsDoNotAdvanceCursorAfterRetries() {
 
 async function testMalformedButterResponseErrorsAreRetried() {
   const chain = createChain();
-  chain.retryDelayMs = 0;
   chain.getSignaturesSince = async () => [{ signature: "malformed-butter-response-tx" }];
   chain.getTransactionWithRetry = async () => ({ meta: { err: null } });
 
@@ -126,6 +151,7 @@ async function testSignaturePageLimitIs100() {
 
 async function run() {
   await testRetriesRpcGetTransactionErrors();
+  await testUsesLongerRetryDelaySequence();
   await testFailedChainTransactionAdvancesCursor();
   await testHandleErrorsDoNotAdvanceCursorAfterRetries();
   await testMalformedButterResponseErrorsAreRetried();
