@@ -1,0 +1,16 @@
+.git
+.github
+.DS_Store
+node_modules
+app
+coverage
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+config.json
+*.local
+*.log
+screenlog.*
+tmp.txt
